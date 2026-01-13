@@ -1,23 +1,25 @@
 import configparser
-import concurrent.futures
 from typing import List, Callable
 from . import ecdict, tencent, argos, deepseek
 from threading import Thread
 
 class ResultThread(Thread):
     def __init__(self, func, args):
-        super().__init__()
+        super().__init__(daemon=True)
         self.func = func
         self.args = args
         self.result = None
 
     def run(self):
-        # 在线程启动时执行传入的函数，并保存结果
-        self.result = self.func(*self.args)
+        try:
+            self.result = self.func(*self.args)
+        except Exception:
+            self.result = None
 
-    def join(self):
-        # 等待线程执行完毕，并返回结果
-        super().join()
+    def join(self, timeout: float | None = None):
+        super().join(timeout=timeout)
+        if self.is_alive():
+            return None
         return self.result
     
 # 太长或太短，或英文占比没有达到60%，都不翻译
@@ -67,7 +69,7 @@ class Translator():
         
         self.ecdict_trans = ecdict.Trans()
         self.tencent_trans = tencent.Trans(self.secret_config)
-        self.argos_trans = argos.Trans()
+        self.argos_trans = argos.ProcessTrans()
         self.deepseek_trans = deepseek.Trans(self.secret_config, self.config)
 
     def set_ui(self, ui):
@@ -76,7 +78,15 @@ class Translator():
     def notify(self, text: str, priority_level: int):
         # 调试信息：打印翻译结果和优先级
         print(f"翻译结果（优先级 {priority_level}）: {text}")
-        self.ui.update_result(text, priority_level)
+        try:
+            if hasattr(self.ui, "update_result_signal"):
+                self.ui.update_result_signal.emit(text, priority_level)
+            else:
+                self.ui.update_result(text, priority_level)
+        except RuntimeError:
+            return
+        except Exception:
+            return
 
     # 翻译英文段落、单词为中文，结果为空表明不满足翻译要求
     def translate(self, text) -> bool:
@@ -107,10 +117,5 @@ class Translator():
         argos_thread.start()
         tencent_thread.start()
         deepseek_thread.start()
-        argos_thread.join()
-        tencent_thread.join()
-        deepseek_thread.join()
-        
-        print("翻译完成")
+        print("翻译任务已启动")
         return True
-

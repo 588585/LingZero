@@ -1,4 +1,65 @@
+import concurrent.futures
+import threading
+
 from argostranslate import translate
+
+
+def _process_translate(text: str, target: str) -> str:
+    if not text:
+        return ""
+    try:
+        from argostranslate import translate as _translate
+        from argostranslate import package as _package
+
+        langs = _translate.get_installed_languages()
+        if len(langs) < 2:
+            _package.install_from_path('assets/translate-en_zh-1_9.argosmodel')
+            _package.install_from_path('assets/translate-zh_en-1_9.argosmodel')
+            langs = _translate.get_installed_languages()
+
+        en_lang = next((x for x in langs if x.code == 'en'), None)
+        zh_lang = next((x for x in langs if x.code == 'zh'), None)
+        if en_lang is None or zh_lang is None:
+            return ""
+
+        if target == "zh":
+            t = en_lang.get_translation(zh_lang)
+        elif target == "en":
+            t = zh_lang.get_translation(en_lang)
+        else:
+            return ""
+
+        return t.translate(text) if t else ""
+    except Exception:
+        return ""
+
+
+class ProcessTrans:
+    def __init__(self, max_workers: int = 1, timeout_seconds: float = 4.0):
+        self._timeout_seconds = float(timeout_seconds)
+        self._lock = threading.Lock()
+        self._executor = concurrent.futures.ProcessPoolExecutor(max_workers=max_workers)
+
+    def _restart_executor(self):
+        try:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
+        self._executor = concurrent.futures.ProcessPoolExecutor(max_workers=1)
+
+    def translate(self, text: str, target: str = "zh", timeout_seconds: float | None = None) -> str:
+        timeout = self._timeout_seconds if timeout_seconds is None else float(timeout_seconds)
+        if not text:
+            return ""
+        with self._lock:
+            future = self._executor.submit(_process_translate, text, target)
+        try:
+            return future.result(timeout=timeout) or ""
+        except concurrent.futures.TimeoutError:
+            self._restart_executor()
+            return ""
+        except Exception:
+            return ""
 
 class Trans():
     """Argos 离线翻译器，支持中英互译（单例模式）"""

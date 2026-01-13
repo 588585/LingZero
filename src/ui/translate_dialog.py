@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 # 中英互译对话框
+import concurrent.futures
+import time
+
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, 
@@ -23,6 +26,15 @@ class TranslateDialog(QDialog):
         self.debounce_timer.setInterval(1000)  # 1秒延迟
         self.debounce_timer.timeout.connect(self._perform_translate)
         
+        self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self._pending_future: concurrent.futures.Future | None = None
+        self._pending_deadline: float = 0.0
+        self._translate_timeout_seconds: float = 6.0
+
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(50)
+        self._poll_timer.timeout.connect(self._poll_translate)
+
         self._init_ui()
 
     def _init_ui(self):
@@ -90,6 +102,60 @@ class TranslateDialog(QDialog):
         direction = "中文 → 英文" if is_chinese else "英文 → 中文"
         self.direction_label.setText(f"翻译方向: {direction}")
         
-        # 执行翻译
-        result = self.translator.translate(text, target=target)
-        self.result_text.setPlainText(result)
+        if self._pending_future is not None and not self._pending_future.done():
+            try:
+                self._pending_future.cancel()
+            except Exception:
+                pass
+
+        self.result_text.setPlainText("翻译中...")
+        self._pending_deadline = time.monotonic() + self._translate_timeout_seconds
+        self._pending_future = self._executor.submit(self.translator.translate, text, target)
+        if not self._poll_timer.isActive():
+            self._poll_timer.start()
+
+    def _poll_translate(self):
+        future = self._pending_future
+        if future is None:
+            self._poll_timer.stop()
+            return
+
+        if future.done():
+            try:
+                result = future.result()
+            except Exception:
+                result = ""
+            self._pending_future = None
+            self._poll_timer.stop()
+            self.result_text.setPlainText(result or "")
+            return
+
+        if time.monotonic() >= self._pending_deadline:
+            self._pending_future = None
+            self._poll_timer.stop()
+            self.result_text.setPlainText("离线翻译超时，请重试")
+            try:
+                self._executor.shutdown(wait=False, cancel_futures=True)
+            except Exception:
+                pass
+            self._executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+
+    def closeEvent(self, event):
+        try:
+            self.debounce_timer.stop()
+        except Exception:
+            pass
+        try:
+            self._poll_timer.stop()
+        except Exception:
+            pass
+        try:
+            if self._pending_future is not None and not self._pending_future.done():
+                self._pending_future.cancel()
+        except Exception:
+            pass
+        try:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+        except Exception:
+            pass
+        super().closeEvent(event)

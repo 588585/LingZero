@@ -39,7 +39,7 @@ class TrayApp(QMainWindow):
         super().__init__()
         
         # 预初始化 Argos 翻译器（避免首次使用时卡顿）
-        self.argos_translator = argos.Trans()
+        self.argos_translator = argos.ProcessTrans()
         self.stop_trans = False
         self.hotkeys = HotkeyManager()
         self.hook_restart_timer = QTimer(self)

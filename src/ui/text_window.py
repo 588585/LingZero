@@ -38,6 +38,7 @@ class RightClickIgnoreLabel(QLabel):
 class TextWindow(QWidget):
     """翻译弹窗，用于展示翻译结果"""
     open_or_close_triggered = Signal()
+    update_result_signal = Signal(str, int)
 
     def __init__(
         self,
@@ -52,6 +53,7 @@ class TextWindow(QWidget):
         self.position = position
         self.bg_color = bg_color
         self.setup_ui()
+        self.update_result_signal.connect(self.update_result)
         QApplication.instance().installEventFilter(self)
         screen = QApplication.primaryScreen()
         self.scale_factor = screen.devicePixelRatio()
