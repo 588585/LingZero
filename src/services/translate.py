@@ -81,14 +81,14 @@ class Translator():
     # 翻译英文段落、单词为中文，结果为空表明不满足翻译要求
     def translate(self, text) -> bool:
         # 调试信息：打印原始文本
-        print(f"原始文本: {text}")
+
         
         if not is_translation_needed(text):
             print("文本不满足翻译要求")
             return False
             
         text_list = data_cleaning(text)
-        print(f"清洗后的文本片段: {text_list}")
+
         
         if len(text_list) == 1:
             if trans_result := self.ecdict_trans.translate(text_list[0]):
